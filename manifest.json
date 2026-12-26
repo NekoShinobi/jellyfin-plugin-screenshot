@@ -9,6 +9,22 @@
     "imageUrl": "https://raw.githubusercontent.com/NekoShinobi/jellyfin-plugin-screenshot/main/logo.png",
     "versions": [
       {
+        "changelog": "Merge pull request #3 from NekoShinobi/deps/bundle-updates\n\nchore(deps): update dependencies",
+        "targetAbi": "12.0.0.0",
+        "version": "3.2.11.25",
+        "sourceUrl": "https://github.com/NekoShinobi/jellyfin-plugin-screenshot/releases/download/2.2.11.25/Jellyfin.Plugin.Screenshot_3.2.11.25.zip",
+        "checksum": "DEDA70B7892D5D55403DB40AD26FCC9B",
+        "timestamp": "2026-12-26T22:33:07Z"
+      },
+      {
+        "changelog": "Merge pull request #3 from NekoShinobi/deps/bundle-updates\n\nchore(deps): update dependencies",
+        "targetAbi": "10.11.0.0",
+        "version": "2.2.11.25",
+        "sourceUrl": "https://github.com/NekoShinobi/jellyfin-plugin-screenshot/releases/download/2.2.11.25/Jellyfin.Plugin.Screenshot_2.2.11.25.zip",
+        "checksum": "40BDE82F74F910F4609302E557A1FBC6",
+        "timestamp": "2026-12-26T22:33:07Z"
+      },
+      {
         "changelog": "Adding translations.",
         "targetAbi": "12.0.0.0",
         "version": "3.2.11.22",
