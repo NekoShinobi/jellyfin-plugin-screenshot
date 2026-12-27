@@ -106,7 +106,7 @@ public sealed class ClipTests
     {
         var root = Path.Combine(Path.GetTempPath(), "clip-access-" + Guid.NewGuid());
         var paths = new Mock<IApplicationPaths>(); paths.SetupGet(p => p.CachePath).Returns(root);
-        using var service = new ClipService(paths.Object, Mock.Of<IMediaEncoder>(), Mock.Of<ISubtitleEncoder>(), NullLogger<ClipService>.Instance);
+        using var service = new ClipService(paths.Object, Mock.Of<IMediaEncoder>(), Mock.Of<ISubtitleEncoder>(), new SubtitleFonts(Mock.Of<IAttachmentExtractor>(), Mock.Of<MediaBrowser.Controller.IO.IPathManager>(), Mock.Of<IMediaEncoder>(), NullLogger<SubtitleFonts>.Instance), NullLogger<ClipService>.Instance);
         var controller = new ClipController(Mock.Of<ILibraryManager>(), Mock.Of<IUserManager>(), Mock.Of<IMediaSourceManager>(), service, NullLogger<ClipController>.Instance)
         { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
         Assert.IsType<NotFoundObjectResult>(await controller.Create(new ClipRequest(), CancellationToken.None));
@@ -209,7 +209,7 @@ public sealed class ClipTests
             var paths = new Mock<IApplicationPaths>(); paths.SetupGet(p => p.CachePath).Returns(root);
             var encoder = new Mock<IMediaEncoder>(); encoder.SetupGet(e => e.EncoderPath).Returns(ffmpeg);
             var subtitles = new Mock<ISubtitleEncoder>();
-            using var clips = new ClipService(paths.Object, encoder.Object, subtitles.Object, NullLogger<ClipService>.Instance);
+            using var clips = new ClipService(paths.Object, encoder.Object, subtitles.Object, new SubtitleFonts(Mock.Of<IAttachmentExtractor>(), Mock.Of<MediaBrowser.Controller.IO.IPathManager>(), Mock.Of<IMediaEncoder>(), NullLogger<SubtitleFonts>.Instance), NullLogger<ClipService>.Instance);
             var owner = new User("owner", "auth", "reset");
             owner.Permissions.Add(new Permission(PermissionKind.EnableMediaPlayback, true));
             owner.Permissions.Add(new Permission(PermissionKind.EnableContentDownloading, true));
@@ -317,7 +317,7 @@ public sealed class ClipTests
                 clips.Remove(selectedId, owner.Id);
             }
             // Screenshots apply the same access policy before and after rendering.
-            var screenshotController = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, Mock.Of<ISubtitleEncoder>(), NullLogger<ScreenshotController>.Instance)
+            var screenshotController = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, Mock.Of<ISubtitleEncoder>(), new SubtitleFonts(Mock.Of<IAttachmentExtractor>(), Mock.Of<MediaBrowser.Controller.IO.IPathManager>(), Mock.Of<IMediaEncoder>(), NullLogger<SubtitleFonts>.Instance), NullLogger<ScreenshotController>.Instance)
             { ControllerContext = controller.ControllerContext };
             var screenshot = Assert.IsType<FileContentResult>(await screenshotController.CaptureScreenshot(item.Object.Id, 2 * Second, source.Id, null, CancellationToken.None));
             Assert.Equal("image/jpeg", screenshot.ContentType);

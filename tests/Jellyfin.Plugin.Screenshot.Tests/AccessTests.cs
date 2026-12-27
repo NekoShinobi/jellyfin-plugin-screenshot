@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Screenshot.Controllers;
+using Jellyfin.Plugin.Screenshot.Services;
 using Jellyfin.Plugin.Screenshot.Model;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -43,7 +44,7 @@ public sealed class AccessTests
         var encoder = new Mock<IMediaEncoder>(MockBehavior.Strict);
         var subtitles = new Mock<ISubtitleEncoder>(MockBehavior.Strict);
         var context = Context(denial == "missing-claim" ? null : denial == "invalid-claim" ? "bad-id" : user.Id.ToString());
-        var screenshots = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, subtitles.Object, NullLogger<ScreenshotController>.Instance) { ControllerContext = context };
+        var screenshots = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, subtitles.Object, new SubtitleFonts(Mock.Of<IAttachmentExtractor>(), Mock.Of<MediaBrowser.Controller.IO.IPathManager>(), Mock.Of<IMediaEncoder>(), NullLogger<SubtitleFonts>.Instance), NullLogger<ScreenshotController>.Instance) { ControllerContext = context };
         var clips = new ClipController(library.Object, users.Object, sources.Object, null!, NullLogger<ClipController>.Instance) { ControllerContext = context };
         Assert.IsType<NotFoundObjectResult>(await screenshots.CaptureScreenshot(item.Object.Id, 0, null, null, CancellationToken.None));
         Assert.IsType<NotFoundObjectResult>(await clips.Create(new ClipRequest { ItemId = item.Object.Id, BeforeTicks = 1 }, CancellationToken.None));
@@ -73,7 +74,7 @@ public sealed class AccessTests
         sources.Setup(s => s.GetStaticMediaSources(main.Object, false, user)).Returns(new[] { source });
         var encoder = new Mock<IMediaEncoder>(MockBehavior.Strict);
         var context = Context(user.Id.ToString());
-        var screenshots = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, Mock.Of<ISubtitleEncoder>(), NullLogger<ScreenshotController>.Instance) { ControllerContext = context };
+        var screenshots = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, Mock.Of<ISubtitleEncoder>(), new SubtitleFonts(Mock.Of<IAttachmentExtractor>(), Mock.Of<MediaBrowser.Controller.IO.IPathManager>(), Mock.Of<IMediaEncoder>(), NullLogger<SubtitleFonts>.Instance), NullLogger<ScreenshotController>.Instance) { ControllerContext = context };
         var clips = new ClipController(library.Object, users.Object, sources.Object, null!, NullLogger<ClipController>.Instance) { ControllerContext = context };
         var sourceId = scenario == "unlisted-source" ? Guid.NewGuid().ToString("N") : source.Id;
         var screenshot = await screenshots.CaptureScreenshot(main.Object.Id, 0, sourceId, null, CancellationToken.None);

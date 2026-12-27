@@ -8,6 +8,20 @@ namespace Jellyfin.Plugin.Screenshot.Services;
 
 internal static class ClipEncoder
 {
+    // Produce browser-compatible SDR from PQ/HLG sources.
+    internal const string HdrToSdr = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv";
+
+    // Only transfers zscale can linearise; anything else (e.g. Dolby Vision profile 5) is left alone.
+    internal static bool IsHdr(MediaStream video)
+        => string.Equals(video.ColorTransfer, "smpte2084", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(video.ColorTransfer, "arib-std-b67", StringComparison.OrdinalIgnoreCase);
+
+    // Both paths must already be escaped with IMediaEncoder.EscapeSubtitleFilterPath.
+    internal static string SubtitleFilter(string escapedSubtitle, string? escapedFontsDir)
+        => escapedFontsDir is null
+            ? $"subtitles=f='{escapedSubtitle}'"
+            : $"subtitles=f='{escapedSubtitle}':fontsdir='{escapedFontsDir}'";
+
     // Jellyfin stream indices include external files; FFmpeg input indices do not.
     internal static int InputIndex(MediaSourceInfo source, MediaStream stream)
     {
@@ -41,7 +55,7 @@ internal static class ClipEncoder
     internal static ProcessStartInfo Build(
         string encoder, string input, string output, ClipRange range,
         int videoIndex, int? audioIndex, bool preview,
-        string? escapedTextSubtitle, string? bitmapSubtitle, bool hdr, bool webmPreview = false)
+        string? escapedTextSubtitle, string? bitmapSubtitle, bool hdr, bool webmPreview = false, string? escapedFontsDir = null)
     {
         var webm = preview && webmPreview;
         var info = new ProcessStartInfo(encoder)
@@ -64,12 +78,8 @@ internal static class ClipEncoder
             filters.Add("fps=fps='if(gt(source_fps,0),min(source_fps,24),24)'");
             filters.Add("scale=w='min(960,iw)':h='min(540,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
         }
-        if (hdr)
-        {
-            // Produce browser-compatible SDR from PQ/HLG sources.
-            filters.Add("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv");
-        }
-        if (escapedTextSubtitle is not null) filters.Add($"subtitles=f='{escapedTextSubtitle}'");
+        if (hdr) filters.Add(HdrToSdr);
+        if (escapedTextSubtitle is not null) filters.Add(SubtitleFilter(escapedTextSubtitle, escapedFontsDir));
         // Preserve source timestamps for subtitle rendering, then rebase both A/V streams
         // by the same offset so audio delay remains intact.
         filters.Add($"setpts=PTS-{Seconds(range.StartTicks)}/TB");

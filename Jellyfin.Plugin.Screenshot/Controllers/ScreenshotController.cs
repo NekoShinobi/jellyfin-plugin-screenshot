@@ -37,6 +37,7 @@ public class ScreenshotController : ControllerBase
     private readonly IMediaSourceManager _mediaSourceManager;
     private readonly IMediaEncoder _mediaEncoder;
     private readonly ISubtitleEncoder _subtitleEncoder;
+    private readonly SubtitleFonts _subtitleFonts;
     private readonly ILogger<ScreenshotController> _logger;
 
     /// <summary>
@@ -48,6 +49,7 @@ public class ScreenshotController : ControllerBase
         IMediaSourceManager mediaSourceManager,
         IMediaEncoder mediaEncoder,
         ISubtitleEncoder subtitleEncoder,
+        SubtitleFonts subtitleFonts,
         ILogger<ScreenshotController> logger)
     {
         _libraryManager = libraryManager;
@@ -55,6 +57,7 @@ public class ScreenshotController : ControllerBase
         _mediaSourceManager = mediaSourceManager;
         _mediaEncoder = mediaEncoder;
         _subtitleEncoder = subtitleEncoder;
+        _subtitleFonts = subtitleFonts;
         _logger = logger;
     }
 
@@ -156,7 +159,9 @@ public class ScreenshotController : ControllerBase
         var offset = TimeSpan.FromTicks(positionTicks);
         var outputPath = Path.Combine(Path.GetTempPath(), $"sc_{Guid.NewGuid():N}.jpg");
         var videoStreamIndex = FindVideoStreamIndex(mediaSource);
+        var hdr = mediaSource!.VideoStream is { } videoStream && ClipEncoder.IsHdr(videoStream);
         string? subtitlePath = null;
+        string? fontsDir = null;
         var isTextSubtitle = false;
 
         _logger.LogInformation(
@@ -198,9 +203,15 @@ public class ScreenshotController : ControllerBase
                     : await _subtitleEncoder.GetSubtitleFilePath(subtitleStream, mediaSource, CancellationToken.None)
                         .ConfigureAwait(false);
 
+                if (isTextSubtitle)
+                {
+                    fontsDir = await _subtitleFonts.PrepareAsync(mediaSource, subtitleStream, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
                 _logger.LogInformation(
-                    "Subtitle prepared in {Elapsed} ms — isTextSubtitle={IsText} path={Path}",
-                    subtitleTimer.ElapsedMilliseconds, isTextSubtitle, subtitlePath);
+                    "Subtitle prepared in {Elapsed} ms — isTextSubtitle={IsText} path={Path} embeddedFonts={Fonts}",
+                    subtitleTimer.ElapsedMilliseconds, isTextSubtitle, subtitlePath, fontsDir is not null);
             }
 
             var ffmpegTimer = Stopwatch.StartNew();
@@ -212,6 +223,8 @@ public class ScreenshotController : ControllerBase
                     outputPath,
                     subtitlePath,
                     isTextSubtitle,
+                    fontsDir,
+                    hdr,
                     videoStreamIndex,
                     ffmpegCts.Token)
                 .ConfigureAwait(false);
@@ -288,6 +301,8 @@ public class ScreenshotController : ControllerBase
         string outputPath,
         string? subtitlePath,
         bool isTextSubtitle,
+        string? escapedFontsDir,
+        bool hdr,
         int videoStreamIndex,
         CancellationToken cancellationToken)
     {
@@ -338,26 +353,35 @@ public class ScreenshotController : ControllerBase
             AddArgument(startInfo, "-i", subtitlePath!);
         }
 
+        // Tone-map HDR sources to SDR before subtitles are drawn, so subtitle colours are
+        // composited in the output's colour space; the JPEG would otherwise carry PQ/HLG
+        // values that every image viewer shows as washed out.
         if (hasSubtitle && isTextSubtitle)
         {
             var escapedSubtitlePath = _mediaEncoder.EscapeSubtitleFilterPath(subtitlePath!);
+            var subtitleFilter = ClipEncoder.SubtitleFilter(escapedSubtitlePath, escapedFontsDir);
 
             AddArgument(startInfo, "-map", videoPad);
             AddArgument(
                 startInfo,
                 "-vf",
-                $"subtitles=f='{escapedSubtitlePath}',setpts=PTS-STARTPTS");
+                hdr
+                    ? $"{ClipEncoder.HdrToSdr},{subtitleFilter},setpts=PTS-STARTPTS"
+                    : $"{subtitleFilter},setpts=PTS-STARTPTS");
         }
         else if (hasSubtitle)
         {
             AddArgument(
                 startInfo,
                 "-filter_complex",
-                $"[{videoPad}][1:s:0]overlay=eof_action=pass:repeatlast=0,setpts=PTS-STARTPTS");
+                hdr
+                    ? $"[{videoPad}]{ClipEncoder.HdrToSdr}[base];[base][1:s:0]overlay=eof_action=pass:repeatlast=0,setpts=PTS-STARTPTS"
+                    : $"[{videoPad}][1:s:0]overlay=eof_action=pass:repeatlast=0,setpts=PTS-STARTPTS");
         }
         else
         {
             AddArgument(startInfo, "-map", videoPad);
+            if (hdr) AddArgument(startInfo, "-vf", ClipEncoder.HdrToSdr);
         }
 
         startInfo.ArgumentList.Add("-an");
@@ -370,8 +394,9 @@ public class ScreenshotController : ControllerBase
         AddArgument(startInfo, "-y", outputPath);
 
         _logger.LogInformation(
-            "Starting FFmpeg frame extraction with subtitles={WithSubtitles}: {Command} {Arguments}",
+            "Starting FFmpeg frame extraction with subtitles={WithSubtitles} hdr={Hdr}: {Command} {Arguments}",
             hasSubtitle,
+            hdr,
             ffmpegPath,
             string.Join(' ', startInfo.ArgumentList));
 

@@ -25,15 +25,17 @@ public sealed class ClipService : IDisposable
     private readonly CancellationTokenSource _shutdown = new();
     private readonly IMediaEncoder _encoder;
     private readonly ISubtitleEncoder _subtitles;
+    private readonly SubtitleFonts _fonts;
     private readonly ILogger<ClipService> _logger;
     private readonly string _directory;
     private readonly Timer _timer;
 
     /// <summary>Initializes clip rendering and expiry cleanup.</summary>
-    public ClipService(IApplicationPaths paths, IMediaEncoder encoder, ISubtitleEncoder subtitles, ILogger<ClipService> logger)
+    public ClipService(IApplicationPaths paths, IMediaEncoder encoder, ISubtitleEncoder subtitles, SubtitleFonts fonts, ILogger<ClipService> logger)
     {
         _encoder = encoder;
         _subtitles = subtitles;
+        _fonts = fonts;
         _logger = logger;
         _directory = System.IO.Path.Combine(paths.CachePath, "screenshot-clips");
         Directory.CreateDirectory(_directory);
@@ -76,6 +78,7 @@ public sealed class ClipService : IDisposable
             if (audio?.IsExternal == true) throw new ArgumentException("External audio tracks are not supported for clipping.");
             string? textSubtitle = null;
             string? bitmapSubtitle = null;
+            string? fontsDir = null;
             if (request.SubtitleStreamIndex.HasValue)
             {
                 var subtitle = source.MediaStreams.FirstOrDefault(s => s.Type == MediaStreamType.Subtitle && s.Index == request.SubtitleStreamIndex);
@@ -88,14 +91,14 @@ public sealed class ClipService : IDisposable
                         await input.CopyToAsync(file, timeout.Token).ConfigureAwait(false);
                     }
                     textSubtitle = _encoder.EscapeSubtitleFilterPath(assFile);
+                    fontsDir = await _fonts.PrepareAsync(source, subtitle, timeout.Token).ConfigureAwait(false);
                 }
                 else bitmapSubtitle = await _subtitles.GetSubtitleFilePath(subtitle, source, timeout.Token).ConfigureAwait(false);
             }
-            var hdr = string.Equals(video.ColorTransfer, "smpte2084", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(video.ColorTransfer, "arib-std-b67", StringComparison.OrdinalIgnoreCase);
+            var hdr = ClipEncoder.IsHdr(video);
             var info = ClipEncoder.Build(_encoder.EncoderPath, source.Path, output, range,
-                ClipEncoder.InputIndex(source, video), audio is null ? null : ClipEncoder.InputIndex(source, audio), request.Preview, textSubtitle, bitmapSubtitle, hdr, webm);
-            _logger.LogInformation("Starting FFmpeg for clip {ClipId}: {Width}x{Height}, HDR={Hdr}, subtitles={Subtitles}", id, video.Width, video.Height, hdr, request.SubtitleStreamIndex.HasValue);
+                ClipEncoder.InputIndex(source, video), audio is null ? null : ClipEncoder.InputIndex(source, audio), request.Preview, textSubtitle, bitmapSubtitle, hdr, webm, fontsDir);
+            _logger.LogInformation("Starting FFmpeg for clip {ClipId}: {Width}x{Height}, HDR={Hdr}, subtitles={Subtitles}, embedded fonts={Fonts}", id, video.Width, video.Height, hdr, request.SubtitleStreamIndex.HasValue, fontsDir is not null);
             await ClipEncoder.RunAsync(info, timeout.Token).ConfigureAwait(false);
             if (!File.Exists(output) || new FileInfo(output).Length == 0) throw new InvalidOperationException("FFmpeg produced no clip.");
             if (request.Preview)
