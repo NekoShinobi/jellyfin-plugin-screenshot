@@ -28,9 +28,10 @@ public class ScreenshotController : ControllerBase
     /// Upper bound for the FFmpeg run. An accurate seek only decodes from the keyframe
     /// preceding the target, so a healthy extraction takes a couple of seconds at most;
     /// anything beyond this is a stuck process and is killed rather than left to run
-    /// past the point where the client has given up waiting.
+    /// past the point where the client has given up waiting. It covers only the FFmpeg run:
+    /// subtitle preparation before it has its own limits.
     /// </summary>
-    private static readonly TimeSpan FfmpegTimeout = TimeSpan.FromSeconds(45);
+    internal TimeSpan FfmpegTimeout { get; init; } = TimeSpan.FromSeconds(45);
 
     private readonly ILibraryManager _libraryManager;
     private readonly IUserManager _userManager;
@@ -169,7 +170,6 @@ public class ScreenshotController : ControllerBase
             offset, outputPath);
 
         using var ffmpegCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        ffmpegCts.CancelAfter(FfmpegTimeout);
 
         try
         {
@@ -214,6 +214,8 @@ public class ScreenshotController : ControllerBase
                     subtitleTimer.ElapsedMilliseconds, isTextSubtitle, subtitlePath, fontsDir is not null);
             }
 
+            // Start the limit only now, so slow subtitle preparation doesn't use up FFmpeg's time.
+            ffmpegCts.CancelAfter(FfmpegTimeout);
             var ffmpegTimer = Stopwatch.StartNew();
 
             var stderr = await ExtractFrameAccurate(
