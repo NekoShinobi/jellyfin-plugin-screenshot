@@ -20,6 +20,7 @@ output.mkdir(parents=True, exist_ok=True)
 requests = []
 unauthorized = []
 authenticated = []
+token_urls = []
 render_gate = threading.Event(); render_gate.set()
 media_gate = threading.Event(); media_gate.set()
 subtitle_requests = []
@@ -42,9 +43,14 @@ class Handler(BaseHTTPRequestHandler):
     def authorize(self, media=False):
         query = parse_qs(urlsplit(self.path).query)
         header = self.headers.get('Authorization', '')
-        valid = (query.get('ApiKey') == ['fixture-token'] if media else
-                 header.startswith('MediaBrowser ') and 'Token="fixture-token"' in header
-                 and 'DeviceId="fixture-device"' in header)
+        # Only the desktop client's native downloader may put the token in a URL;
+        # those requests are made by the check itself, never by the page.
+        if media and 'ApiKey' in query:
+            token_urls.append(urlsplit(self.path).path)
+            valid = query.get('ApiKey') == ['fixture-token'] and not header
+        else:
+            valid = ('ApiKey' not in query and header.startswith('MediaBrowser ')
+                     and 'Token="fixture-token"' in header and 'DeviceId="fixture-device"' in header)
         # Model a server with legacy authorization disabled, including media range requests.
         valid = valid and 'api_key' not in query and not self.headers.get('X-Emby-Token')
         if not valid:
@@ -188,6 +194,7 @@ with sync_playwright() as p:
     page.locator('#screenshot-capture-btn').click();page.locator('[data-capture-mode="without-subtitles"]').click()
     page.wait_for_function('document.querySelector("#screenshot-capture-toast")?.textContent.includes("does not report the saved path")')
     assert page.evaluate('window.legacyScreenshot').startswith(f'http://127.0.0.1:{server.server_port}/jellyfin/Screenshot/capture?')
+    assert 'ApiKey=fixture-token' in page.evaluate('window.legacyScreenshot')
     # Standard browsers cannot expose the local download path or completion.
     page.evaluate('delete window.jmpNative')
     page.locator('#screenshot-capture-btn').click()
@@ -493,7 +500,14 @@ with sync_playwright() as p:
     page.evaluate('window.jmpNative={startDownload:url=>window.nativeDownload=url}')
     page.locator('#screenshot-clip-btn').click();page.wait_for_function('document.querySelector(".jfc-export")?.disabled===false');page.locator('.jfc-export').click()
     page.wait_for_function('window.nativeDownload');assert 'download=true' in page.evaluate('window.nativeDownload')
+    assert 'ApiKey=fixture-token' in page.evaluate('window.nativeDownload')
+    # The visible "download again" action must not expose the token-bearing URL.
+    assert 'fixture-token' not in page.locator('.jfc-download').get_attribute('href')
+    page.evaluate('window.nativeDownload=null');page.locator('.jfc-download').click()
+    page.wait_for_function('window.nativeDownload');assert 'ApiKey=fixture-token' in page.evaluate('window.nativeDownload')
+    native_requests = len(token_urls)
     assert page.request.get(page.evaluate('window.nativeDownload')).status == 200
+    assert len(token_urls) == native_requests + 1
     page.keyboard.press('Escape')
     # Error/retry and closing during preparation must leave no orphan dialog.
     settings['fail']=True
@@ -505,7 +519,7 @@ with sync_playwright() as p:
     media_gate.clear()
     page.locator('#screenshot-clip-btn').click()
     page.wait_for_function('document.querySelector(".jfc-loading-label")?.textContent === "Loading preview video…"')
-    page.clock.fast_forward(31_000)
+    page.clock.fast_forward(301_000)
     page.locator('.jfc-retry').wait_for(state='visible')
     assert 'was created' in page.locator('.jfc-status').inner_text()
     assert page.locator('.jfc-export').is_disabled()
@@ -540,6 +554,9 @@ with sync_playwright() as p:
         page.keyboard.press('Escape')
     assert not errors,errors
     assert not unauthorized,unauthorized
+    # Only the native-download simulation above may have sent the token in a URL.
+    assert len(token_urls) == 1,token_urls
+    assert not page.locator('a[href*="fixture-token"]').count()
     assert any(method == 'DELETE' for method, _ in authenticated)
     (output/'browser-checks.json').write_text(json.dumps({'status':'passed','requests':len(requests),'errors':errors,'checks':['confirmed screenshot path, cancellation, failure and browser fallback','toast click, close, Escape, focus expiry and replacement cleanup','manual screenshot save when automatic downloads are denied','visible idle cursor and reliable pause','selections before and after the fixed moment','stalled render and media timeout with retry','modern authorization with legacy auth disabled','button injection','real preview playback and seeking','complete eight-frame filmstrip without detached video seeking, authenticated image fetch and retry','16:9 contain','bounds and zero length','drag and keyboard trimming','end-frame previews and current-position endpoint actions','reel scrubbing, pointer capture, cancellation and keyboard seeking','fixed anchor','selected source/audio/subtitles','soft preview cue timing, cached toggles, cancellation, retry and bitmap fallback; selected subtitles retained for hardsub exports','browser download','native download','WebM capability negotiation, real playback and MP4 decode fallback','retry','close during prepare','media boundaries','mobile overflow']},indent=2))
     browser.close()

@@ -119,7 +119,7 @@ This fixture does not replace testing against a deployed Jellyfin server.
 
 ### Authentication compatibility
 
-Session lookup and clip creation/cleanup use the signed-in client’s token in the standard `Authorization: MediaBrowser` header. Preview video and native downloads use Jellyfin’s supported `ApiKey` query parameter. Both Jellyfin 10.11 and 12 work with legacy authorization disabled; no server authentication setting needs to change.
+Session lookup and clip creation/cleanup use the signed-in client’s token in the standard `Authorization: MediaBrowser` header. Screenshots, clip previews and clip downloads in a browser are fetched with that header and handed to the page as `blob:` URLs, so the token never appears in a request URL, download history or a copyable link. Only the Desktop client's native downloader, which cannot send a header, receives a URL with Jellyfin’s supported `ApiKey` query parameter. Both Jellyfin 10.11 and 12 work with legacy authorization disabled; no server authentication setting needs to change.
 
 ### Preview troubleshooting
 
