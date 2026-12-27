@@ -9,6 +9,22 @@
     "imageUrl": "https://raw.githubusercontent.com/NekoShinobi/jellyfin-plugin-screenshot/main/logo.png",
     "versions": [
       {
+        "changelog": "Merge pull request #4 from NekoShinobi/agent/dotnet-claude-agent/0a9b36c1edf3\n\nTone-map HDR screenshots and use embedded subtitle fonts",
+        "targetAbi": "12.0.0.0",
+        "version": "3.2.11.27",
+        "sourceUrl": "https://github.com/NekoShinobi/jellyfin-plugin-screenshot/releases/download/2.2.11.27/Jellyfin.Plugin.Screenshot_3.2.11.27.zip",
+        "checksum": "5C477EE6E3A08768226F1927BD4B8172",
+        "timestamp": "2026-12-27T03:26:39Z"
+      },
+      {
+        "changelog": "Merge pull request #4 from NekoShinobi/agent/dotnet-claude-agent/0a9b36c1edf3\n\nTone-map HDR screenshots and use embedded subtitle fonts",
+        "targetAbi": "10.11.0.0",
+        "version": "2.2.11.27",
+        "sourceUrl": "https://github.com/NekoShinobi/jellyfin-plugin-screenshot/releases/download/2.2.11.27/Jellyfin.Plugin.Screenshot_2.2.11.27.zip",
+        "checksum": "62AA7CFDACD424AE2ABDAF17A0E5022D",
+        "timestamp": "2026-12-27T03:26:39Z"
+      },
+      {
         "changelog": "Merge pull request #3 from NekoShinobi/deps/bundle-updates\n\nchore(deps): update dependencies",
         "targetAbi": "12.0.0.0",
         "version": "3.2.11.25",
