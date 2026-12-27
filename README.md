@@ -106,8 +106,9 @@ dotnet test tests/Jellyfin.Plugin.Screenshot.Tests -c Release -p:JellyfinVersion
 ```
 
 Set `SCREENSHOT_FFMPEG` and `SCREENSHOT_FFPROBE` to executable paths to include the
-real-media tests for duration, aspect ratio, audio, subtitle timing, HDR tone mapping,
-embedded subtitle fonts, cancellation, permissions, ownership, and file cleanup.
+real-media tests for duration, aspect ratio, audio, subtitle timing (including files
+whose timestamps don't start at zero), HDR tone mapping, embedded subtitle fonts,
+cancellation, permissions, ownership, and file cleanup.
 Without these variables those tests are skipped.
 
 `tests/browser-check.py` uses Playwright and an isolated HTTP fixture with the actual

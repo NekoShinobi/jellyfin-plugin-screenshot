@@ -162,6 +162,7 @@ public class ScreenshotController : ControllerBase
         var videoStreamIndex = FindVideoStreamIndex(mediaSource);
         var hdr = mediaSource!.VideoStream is { } videoStream && ClipEncoder.IsHdr(videoStream);
         string? subtitlePath = null;
+        string? subtitleStart = null;
         string? fontsDir = null;
         var isTextSubtitle = false;
 
@@ -208,6 +209,11 @@ public class ScreenshotController : ControllerBase
                     fontsDir = await _subtitleFonts.PrepareAsync(mediaSource, subtitleStream, cancellationToken)
                         .ConfigureAwait(false);
                 }
+                else
+                {
+                    subtitleStart = await ClipEncoder.ProbeStartAsync(_mediaEncoder.ProbePath, subtitlePath, _logger, cancellationToken)
+                        .ConfigureAwait(false);
+                }
 
                 _logger.LogInformation(
                     "Subtitle prepared in {Elapsed} ms — isTextSubtitle={IsText} path={Path} embeddedFonts={Fonts}",
@@ -224,6 +230,7 @@ public class ScreenshotController : ControllerBase
                     offset,
                     outputPath,
                     subtitlePath,
+                    subtitleStart,
                     isTextSubtitle,
                     fontsDir,
                     hdr,
@@ -302,6 +309,7 @@ public class ScreenshotController : ControllerBase
         TimeSpan offset,
         string outputPath,
         string? subtitlePath,
+        string? subtitleStart,
         bool isTextSubtitle,
         string? escapedFontsDir,
         bool hdr,
@@ -332,7 +340,9 @@ public class ScreenshotController : ControllerBase
         // file instead of what is on screen — while any filter or output option that
         // compares against the real position discards every frame, leaving FFmpeg to decode
         // to the end of the file and exit successfully without ever writing an image.
-        startInfo.ArgumentList.Add("-copyts");
+        // -start_at_zero makes those timestamps count from the start of the file, as the
+        // extracted subtitles do, for files whose timestamps start late.
+        foreach (var arg in ClipEncoder.SourceTimestamps) startInfo.ArgumentList.Add(arg);
 
         // A single input-side seek. Accurate seeking (FFmpeg's default) decodes from the
         // keyframe preceding the target and discards the rest, so the cost is one GOP
@@ -352,7 +362,7 @@ public class ScreenshotController : ControllerBase
             // Graphical subtitles come from the extracted stream, read from its start: an
             // event that is still on screen at the capture point was signalled earlier, and
             // seeking a raw subtitle stream would skip the packet that carries it.
-            AddArgument(startInfo, "-i", subtitlePath!);
+            foreach (var arg in ClipEncoder.SubtitleInput(subtitlePath!, subtitleStart)) startInfo.ArgumentList.Add(arg);
         }
 
         // Tone-map HDR sources to SDR before subtitles are drawn, so subtitle colours are
