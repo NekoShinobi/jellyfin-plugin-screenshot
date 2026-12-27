@@ -5,6 +5,7 @@
     const TICKS = 10_000_000;
     const RENDER_TIMEOUT = 610_000; // Allow the server's ten-minute render timeout to respond.
     const MEDIA_TIMEOUT = 30_000;
+    const PREVIEW_DOWNLOAD_TIMEOUT = 300_000;
     const { t, html, number } = window.ScreenshotCaptureI18n;
     let current = null;
     let generation = 0;
@@ -27,12 +28,37 @@
         throw new Error(t('clip.unsupportedFormat'));
     }
 
-    function clipUrl(state, id, download = false) {
-        const url = new URL(`${state.context.server}/Screenshot/clips/${encodeURIComponent(id)}`);
-        // Video elements and native downloads cannot attach an Authorization header.
+    function clipUrl(state, id) {
+        return `${state.context.server}/Screenshot/clips/${encodeURIComponent(id)}`;
+    }
+
+    // The desktop client's native downloader cannot attach an Authorization header,
+    // so only its URL carries the token. Browsers fetch with the header instead.
+    function nativeDownloadUrl(state, id) {
+        const url = new URL(clipUrl(state, id));
         url.searchParams.set('ApiKey', state.context.token);
-        if (download) url.searchParams.set('download', 'true');
+        url.searchParams.set('download', 'true');
         return url.href;
+    }
+
+    /** Downloads a prepared clip with the Authorization header and returns a blob: URL. */
+    async function fetchClip(state, id, signal) {
+        const response = await fetch(clipUrl(state, id), { headers: state.context.authorizationHeaders, signal });
+        if (!response.ok) throw new Error(t('clip.requestFailed', { status: response.status }));
+        return URL.createObjectURL(await response.blob());
+    }
+
+    // Give a started or pending save time to read the blob before releasing it.
+    function revokeLater(url) {
+        if (url) setTimeout(() => URL.revokeObjectURL(url), 180_000);
+    }
+
+    function clearPreviewMedia(state) {
+        state.previewRequest?.abort();
+        state.previewRequest = null;
+        state.video.removeAttribute('src'); state.video.load();
+        if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+        state.previewUrl = null;
     }
 
     async function release(state, id) {
@@ -361,7 +387,7 @@
         clearPreparationTimers(state);
         state.video.pause();
         state.ready = false; state.busy = true;
-        state.video.removeAttribute('src'); state.video.load();
+        clearPreviewMedia(state);
         const previous = state.preview;
         state.preview = null;
         state.$('.jfc-loading').hidden = false;
@@ -389,12 +415,32 @@
             clearInterval(state.preparationTimer);
             state.$('.jfc-loading-label').textContent = t('clip.loadingPreview');
             status(state, t('clip.previewPrepared'));
-            state.mediaTimer = setTimeout(() => {
+            const timedOut = () => {
                 if (current !== state || state.preview !== preview || state.ready) return;
                 failedPreview(state, t('clip.previewLoadTimeout'));
-                state.video.removeAttribute('src'); state.video.load();
-            }, MEDIA_TIMEOUT);
-            state.video.src = clipUrl(state, preview.id);
+                clearPreviewMedia(state);
+            };
+            // The whole preview is downloaded before playback starts, so allow slow
+            // connections longer for the transfer than for decoding the result.
+            state.mediaTimer = setTimeout(timedOut, PREVIEW_DOWNLOAD_TIMEOUT);
+            const request = new AbortController();
+            state.previewRequest = request;
+            let previewUrl;
+            try {
+                previewUrl = await fetchClip(state, preview.id, request.signal);
+            } catch (error) {
+                if (error.name === 'AbortError') throw error;
+                throw new Error(t('clip.previewDownloadFailed'));
+            }
+            if (current !== state || state.preview !== preview || request.signal.aborted) {
+                URL.revokeObjectURL(previewUrl);
+                return;
+            }
+            state.previewRequest = null;
+            clearTimeout(state.mediaTimer);
+            state.mediaTimer = setTimeout(timedOut, MEDIA_TIMEOUT);
+            state.previewUrl = previewUrl;
+            state.video.src = previewUrl;
             state.video.load();
         } catch (error) {
             if (current !== state || error.name === 'AbortError') return;
@@ -424,13 +470,29 @@
             if (current !== state) return;
             const result = await create(state, false);
             state.download = result;
-            const url = clipUrl(state, result.id, true);
             const link = document.createElement('a');
-            link.href = url; link.download = result.filename; link.textContent = t('clip.downloadAgain'); link.className = 'jfc-download';
-            status(state, `${t('clip.ready')} `);
-            state.$('.jfc-status').append(link);
-            if (window.jmpNative?.startDownload) window.jmpNative.startDownload(url);
-            else link.click();
+            link.textContent = t('clip.downloadAgain'); link.className = 'jfc-download';
+            if (window.jmpNative?.startDownload) {
+                const url = nativeDownloadUrl(state, result.id);
+                link.href = '#';
+                link.addEventListener('click', event => { event.preventDefault(); window.jmpNative.startDownload(url); });
+                status(state, `${t('clip.ready')} `);
+                state.$('.jfc-status').append(link);
+                window.jmpNative.startDownload(url);
+            } else {
+                const request = new AbortController();
+                state.request = request;
+                let url;
+                try { url = await fetchClip(state, result.id, request.signal); }
+                finally { if (state.request === request) state.request = null; }
+                if (current !== state) { URL.revokeObjectURL(url); return; }
+                revokeLater(state.downloadUrl);
+                state.downloadUrl = url;
+                link.href = url; link.download = result.filename;
+                status(state, `${t('clip.ready')} `);
+                state.$('.jfc-status').append(link);
+                link.click();
+            }
         } catch (error) {
             if (current === state && error.name !== 'AbortError') status(state, error.message || t('clip.exportFailed'), true);
         } finally {
@@ -448,7 +510,8 @@
         clearPreparationTimers(state);
         clearSubtitles(state);
         state.request?.abort();
-        state.video.pause(); state.video.removeAttribute('src'); state.video.load();
+        state.video.pause(); clearPreviewMedia(state);
+        revokeLater(state.downloadUrl);
         state.thumbnailRequest?.abort();
         if (state.preview) release(state, state.preview.id);
         // Downloads are kept for 30 minutes so closing cannot race a native save dialog.

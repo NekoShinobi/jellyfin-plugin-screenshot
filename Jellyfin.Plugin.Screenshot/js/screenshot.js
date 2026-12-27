@@ -504,6 +504,18 @@
         link.click();
     }
 
+    /**
+     * Adds the access token to a URL handed to the desktop client's native downloader,
+     * which cannot send an Authorization header. Every other request sends the header.
+     */
+    function nativeDownloadUrl(url) {
+        const token = ApiClient.accessToken();
+        if (!token) throw new Error(t('common.signInAgain'));
+        const nativeUrl = new URL(url);
+        nativeUrl.searchParams.set('ApiKey', token);
+        return nativeUrl.href;
+    }
+
     function downloadWithResult(url) {
         return new Promise((resolve, reject) => {
             const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -571,7 +583,6 @@
         }
 
         const serverAddress = ApiClient.serverAddress().replace(/\/$/, '');
-        const apiKey = ApiClient.accessToken();
 
         const url = `${serverAddress}/Screenshot/capture`
             + `?itemId=${encodeURIComponent(itemId)}`
@@ -581,15 +592,14 @@
                 : '')
             + (includeSubtitles
                 ? `&subtitleStreamIndex=${subtitleStreamIndex}`
-                : '')
-            + `&ApiKey=${encodeURIComponent(apiKey)}`;
+                : '');
 
-        console.log(LOG_PREFIX, 'Download URL (key redacted):', url.replace(apiKey, '[REDACTED]'));
+        console.log(LOG_PREFIX, 'Capture URL:', url);
 
         try {
             if (typeof window.jmpNative?.startDownloadWithResult === 'function') {
                 await showToast(t('screenshot.preparing', { filename }));
-                const result = await downloadWithResult(url);
+                const result = await downloadWithResult(nativeDownloadUrl(url));
                 if (result.status === 'complete') {
                     if (typeof result.fullPath === 'string' && result.fullPath.length > 0) {
                         // Keep long paths readable, including spaces, backslashes and Unicode.
@@ -606,13 +616,13 @@
                 }
             } else if (window.jmpNative && window.jmpNative.startDownload) {
                 // CEF desktop client — use native download API, no frame involved
-                window.jmpNative.startDownload(url);
+                window.jmpNative.startDownload(nativeDownloadUrl(url));
                 showToast(t('screenshot.downloadStarted', { filename }));
                 console.log(LOG_PREFIX, '✓ startDownload called (CEF path)');
             } else {
                 await showToast(t('screenshot.creating', { filename }));
 
-                const response = await fetch(url);
+                const response = await fetch(url, { headers: getAuthorizationHeaders() });
                 if (!response.ok) {
                     const detail = await response.text();
                     throw new Error(detail || t('screenshot.requestFailed', { status: response.status }));
