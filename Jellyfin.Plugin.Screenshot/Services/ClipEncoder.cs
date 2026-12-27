@@ -22,6 +22,54 @@ internal static class ClipEncoder
             ? $"subtitles=f='{escapedSubtitle}'"
             : $"subtitles=f='{escapedSubtitle}':fontsdir='{escapedFontsDir}'";
 
+    // Both commands use -copyts so libass sees source times, and -start_at_zero so those
+    // times count from the start of the file, which is how Jellyfin extracts subtitles.
+    // Without it a file whose timestamps start late (common for .ts recordings) produces
+    // short or empty clips and frames without subtitles.
+    internal static readonly string[] SourceTimestamps = ["-copyts", "-start_at_zero"];
+
+    // -start_at_zero rebases every input on its own start time, and a subtitle file starts
+    // at its first event, which would pull every subtitle forward to the start of the video.
+    // -itsoffset puts the events back where they were. startTime comes from ProbeStartAsync.
+    internal static string[] SubtitleInput(string path, string? startTime)
+        => startTime is null ? ["-i", path] : ["-itsoffset", startTime, "-i", path];
+
+    // Returns the start time FFmpeg will rebase the file on, or null when there is none.
+    internal static async Task<string?> ProbeStartAsync(string ffprobe, string path, CancellationToken cancellationToken)
+    {
+        var info = new ProcessStartInfo(ffprobe)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        foreach (var arg in new[] { "-v", "error", "-show_entries", "format=start_time", "-of", "default=noprint_wrappers=1:nokey=1", path })
+            info.ArgumentList.Add(arg);
+        using var process = new Process { StartInfo = info };
+        cancellationToken.ThrowIfCancellationRequested();
+        process.Start();
+        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var stderr = DrainAsync(process.StandardError);
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(true); } catch (InvalidOperationException) { }
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+        var output = (await stdout.ConfigureAwait(false)).Trim();
+        var error = await stderr.ConfigureAwait(false);
+        if (process.ExitCode != 0) throw new InvalidOperationException($"FFprobe exited with code {process.ExitCode}: {error}");
+        // "N/A" when the file has no timestamps.
+        return decimal.TryParse(output, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds != 0
+            ? seconds.ToString("0.######", CultureInfo.InvariantCulture)
+            : null;
+    }
+
     // Jellyfin stream indices include external files; FFmpeg input indices do not.
     internal static int InputIndex(MediaSourceInfo source, MediaStream stream)
     {
@@ -55,7 +103,8 @@ internal static class ClipEncoder
     internal static ProcessStartInfo Build(
         string encoder, string input, string output, ClipRange range,
         int videoIndex, int? audioIndex, bool preview,
-        string? escapedTextSubtitle, string? bitmapSubtitle, bool hdr, bool webmPreview = false, string? escapedFontsDir = null)
+        string? escapedTextSubtitle, string? bitmapSubtitle, bool hdr, bool webmPreview = false, string? escapedFontsDir = null,
+        string? bitmapSubtitleStart = null)
     {
         var webm = preview && webmPreview;
         var info = new ProcessStartInfo(encoder)
@@ -66,9 +115,10 @@ internal static class ClipEncoder
         };
         void Add(params string[] args) { foreach (var arg in args) info.ArgumentList.Add(arg); }
         string Seconds(long ticks) => ((decimal)ticks / TimeSpan.TicksPerSecond).ToString("0.#######", CultureInfo.InvariantCulture);
-        Add("-hide_banner", "-nostdin", "-loglevel", "error", "-threads", "2", "-filter_threads", "2", "-filter_complex_threads", "2",
-            "-copyts", "-ss", Seconds(range.StartTicks), "-i", input);
-        if (bitmapSubtitle is not null) Add("-i", bitmapSubtitle);
+        Add("-hide_banner", "-nostdin", "-loglevel", "error", "-threads", "2", "-filter_threads", "2", "-filter_complex_threads", "2");
+        Add(SourceTimestamps);
+        Add("-ss", Seconds(range.StartTicks), "-i", input);
+        if (bitmapSubtitle is not null) Add(SubtitleInput(bitmapSubtitle, bitmapSubtitleStart));
 
         var filters = new List<string>();
         if (preview)

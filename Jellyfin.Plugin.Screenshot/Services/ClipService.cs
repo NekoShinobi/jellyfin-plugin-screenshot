@@ -78,6 +78,7 @@ public sealed class ClipService : IDisposable
             if (audio?.IsExternal == true) throw new ArgumentException("External audio tracks are not supported for clipping.");
             string? textSubtitle = null;
             string? bitmapSubtitle = null;
+            string? bitmapSubtitleStart = null;
             string? fontsDir = null;
             if (request.SubtitleStreamIndex.HasValue)
             {
@@ -93,11 +94,15 @@ public sealed class ClipService : IDisposable
                     textSubtitle = _encoder.EscapeSubtitleFilterPath(assFile);
                     fontsDir = await _fonts.PrepareAsync(source, subtitle, timeout.Token).ConfigureAwait(false);
                 }
-                else bitmapSubtitle = await _subtitles.GetSubtitleFilePath(subtitle, source, timeout.Token).ConfigureAwait(false);
+                else
+                {
+                    bitmapSubtitle = await _subtitles.GetSubtitleFilePath(subtitle, source, timeout.Token).ConfigureAwait(false);
+                    bitmapSubtitleStart = await ClipEncoder.ProbeStartAsync(_encoder.ProbePath, bitmapSubtitle, timeout.Token).ConfigureAwait(false);
+                }
             }
             var hdr = ClipEncoder.IsHdr(video);
             var info = ClipEncoder.Build(_encoder.EncoderPath, source.Path, output, range,
-                ClipEncoder.InputIndex(source, video), audio is null ? null : ClipEncoder.InputIndex(source, audio), request.Preview, textSubtitle, bitmapSubtitle, hdr, webm, fontsDir);
+                ClipEncoder.InputIndex(source, video), audio is null ? null : ClipEncoder.InputIndex(source, audio), request.Preview, textSubtitle, bitmapSubtitle, hdr, webm, fontsDir, bitmapSubtitleStart);
             _logger.LogInformation("Starting FFmpeg for clip {ClipId}: {Width}x{Height}, HDR={Hdr}, subtitles={Subtitles}, embedded fonts={Fonts}", id, video.Width, video.Height, hdr, request.SubtitleStreamIndex.HasValue, fontsDir is not null);
             await ClipEncoder.RunAsync(info, timeout.Token).ConfigureAwait(false);
             if (!File.Exists(output) || new FileInfo(output).Length == 0) throw new InvalidOperationException("FFmpeg produced no clip.");
