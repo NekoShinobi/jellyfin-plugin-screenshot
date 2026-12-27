@@ -9,6 +9,22 @@
     "imageUrl": "https://raw.githubusercontent.com/NekoShinobi/jellyfin-plugin-screenshot/main/logo.png",
     "versions": [
       {
+        "changelog": "Merge pull request #7 from NekoShinobi/fix/start-at-zero-timestamps\n\nFix clips and subtitles for files whose timestamps start late",
+        "targetAbi": "12.0.0.0",
+        "version": "3.2.11.34",
+        "sourceUrl": "https://github.com/NekoShinobi/jellyfin-plugin-screenshot/releases/download/2.2.11.34/Jellyfin.Plugin.Screenshot_3.2.11.34.zip",
+        "checksum": "E615031D12297F656D2342B3C1CEB182",
+        "timestamp": "2026-12-27T04:00:48Z"
+      },
+      {
+        "changelog": "Merge pull request #7 from NekoShinobi/fix/start-at-zero-timestamps\n\nFix clips and subtitles for files whose timestamps start late",
+        "targetAbi": "10.11.0.0",
+        "version": "2.2.11.34",
+        "sourceUrl": "https://github.com/NekoShinobi/jellyfin-plugin-screenshot/releases/download/2.2.11.34/Jellyfin.Plugin.Screenshot_2.2.11.34.zip",
+        "checksum": "6676CD14CB465624A7222E898BA0FD28",
+        "timestamp": "2026-12-27T04:00:48Z"
+      },
+      {
         "changelog": "Merge pull request #6 from NekoShinobi/agent/dotnet-claude-agent/8b9c336bdb36\n\nKeep access tokens out of screenshot and clip URLs",
         "targetAbi": "12.0.0.0",
         "version": "3.2.11.32",
