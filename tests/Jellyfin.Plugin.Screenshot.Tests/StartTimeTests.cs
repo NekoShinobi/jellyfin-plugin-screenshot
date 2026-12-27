@@ -161,7 +161,7 @@ public sealed class StartTimeTests : IDisposable
         subtitles.Setup(s => s.GetSubtitleFilePath(It.Is<MediaStream>(m => m.Index == 3), source, It.IsAny<CancellationToken>()))
             .ReturnsAsync(sup);
         var fonts = new SubtitleFonts(Mock.Of<IAttachmentExtractor>(), Mock.Of<IPathManager>(), encoder.Object, NullLogger<SubtitleFonts>.Instance);
-        return new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, subtitles.Object, fonts, NullLogger<ScreenshotController>.Instance)
+        return new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, subtitles.Object, fonts, new ScreenshotLimiter(), NullLogger<ScreenshotController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("Jellyfin-UserId", user.Id.ToString()) }, "test")) } }
         };

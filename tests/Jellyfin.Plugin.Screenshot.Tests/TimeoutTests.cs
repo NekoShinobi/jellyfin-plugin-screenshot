@@ -19,7 +19,8 @@ using Xunit;
 namespace Jellyfin.Plugin.Screenshot.Tests;
 
 /// <summary>
-/// The FFmpeg limit covers the FFmpeg run only. These use a shell script in place of FFmpeg.
+/// The FFmpeg time limit and screenshot slots cover the FFmpeg run only. These use a shell
+/// script in place of FFmpeg.
 /// </summary>
 public sealed class TimeoutTests : IDisposable
 {
@@ -61,6 +62,39 @@ public sealed class TimeoutTests : IDisposable
         Assert.InRange(timer.Elapsed, Limit, TimeSpan.FromSeconds(15));
     }
 
+    [UnixFact]
+    public async Task ScreenshotIsRefusedWithAClearErrorWhenEverySlotIsBusy()
+    {
+        var limiter = new ScreenshotLimiter { Limits = () => Jellyfin.Plugin.Screenshot.Configuration.CaptureLimits.From(null) with { Screenshots = 1, ScreenshotWait = TimeSpan.Zero } };
+        using var held = await limiter.TryAcquireAsync(Guid.NewGuid(), CancellationToken.None);
+        var ffmpeg = Script("ffmpeg-unused", "exit 1");
+        var (controller, item, source) = Setup(ffmpeg, () => Task.FromResult(string.Empty), limiter);
+
+        var result = Assert.IsType<ObjectResult>(await controller.CaptureScreenshot(item.Id, 0, source.Id, null, CancellationToken.None));
+
+        Assert.Equal(429, result.StatusCode);
+        Assert.Contains("busy", (string)result.Value!, StringComparison.Ordinal);
+        Assert.Equal("5", controller.Response.Headers.RetryAfter.ToString());
+    }
+
+    [UnixFact]
+    public async Task FailedTimedOutAndCancelledScreenshotsFreeTheirSlot()
+    {
+        var limiter = new ScreenshotLimiter();
+        var failing = Setup(Script("ffmpeg-fail", "exit 1"), () => Task.FromResult(string.Empty), limiter);
+        Assert.Equal(500, Assert.IsType<ObjectResult>(await failing.Controller.CaptureScreenshot(failing.Item.Id, 0, failing.Source.Id, null, CancellationToken.None)).StatusCode);
+        Assert.Equal(0, limiter.Running);
+
+        var stuck = Setup(Script("ffmpeg-stuck", "exec sleep 30"), () => Task.FromResult(string.Empty), limiter);
+        Assert.Equal(504, Assert.IsType<ObjectResult>(await stuck.Controller.CaptureScreenshot(stuck.Item.Id, 0, stuck.Source.Id, null, CancellationToken.None)).StatusCode);
+        Assert.Equal(0, limiter.Running);
+
+        using var disconnect = new CancellationTokenSource(300);
+        var cancelled = Assert.IsType<StatusCodeResult>(await stuck.Controller.CaptureScreenshot(stuck.Item.Id, 0, stuck.Source.Id, null, disconnect.Token));
+        Assert.Equal(499, cancelled.StatusCode);
+        Assert.Equal(0, limiter.Running);
+    }
+
     private string Script(string name, string body)
     {
         var path = Path.Combine(_root, name);
@@ -69,7 +103,7 @@ public sealed class TimeoutTests : IDisposable
         return path;
     }
 
-    private (ScreenshotController Controller, Video Item, MediaSourceInfo Source) Setup(string ffmpeg, Func<Task<string>> subtitlePath)
+    private (ScreenshotController Controller, Video Item, MediaSourceInfo Source) Setup(string ffmpeg, Func<Task<string>> subtitlePath, ScreenshotLimiter? limiter = null)
     {
         var media = Path.Combine(_root, "video.mkv");
         File.WriteAllText(media, "video");
@@ -98,7 +132,7 @@ public sealed class TimeoutTests : IDisposable
         subtitles.Setup(s => s.GetSubtitleFilePath(It.IsAny<MediaStream>(), source, It.IsAny<CancellationToken>()))
             .Returns(subtitlePath);
         var fonts = new SubtitleFonts(Mock.Of<IAttachmentExtractor>(), Mock.Of<IPathManager>(), encoder.Object, NullLogger<SubtitleFonts>.Instance);
-        var controller = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, subtitles.Object, fonts, NullLogger<ScreenshotController>.Instance)
+        var controller = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, subtitles.Object, fonts, limiter ?? new ScreenshotLimiter(), NullLogger<ScreenshotController>.Instance)
         {
             FfmpegTimeout = Limit,
             ControllerContext = new ControllerContext

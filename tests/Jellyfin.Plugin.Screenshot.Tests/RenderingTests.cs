@@ -178,7 +178,7 @@ public sealed class RenderingTests
                     return Task.CompletedTask;
                 });
             var controller = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, subtitles.Object,
-                Fonts(extractor.Object, fontsDir, encoder.Object), NullLogger<ScreenshotController>.Instance)
+                Fonts(extractor.Object, fontsDir, encoder.Object), new ScreenshotLimiter(), NullLogger<ScreenshotController>.Instance)
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("Jellyfin-UserId", user.Id.ToString()) }, "test")) } }
             };

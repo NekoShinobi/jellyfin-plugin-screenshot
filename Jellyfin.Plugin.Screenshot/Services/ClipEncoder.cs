@@ -190,6 +190,21 @@ internal static class ClipEncoder
         return info;
     }
 
+    /// <summary>
+    /// Upper bound on the size of a clip or preview from <see cref="Build"/>: the peak video and
+    /// audio bit rates for the whole duration, one rate-control buffer of overshoot, and room for
+    /// the filmstrip and container. Keep in step with the encoder settings above.
+    /// </summary>
+    internal static long MaxBytes(bool preview, bool webmPreview, long durationTicks)
+    {
+        var webm = preview && webmPreview;
+        long videoBits = preview ? 2_000_000 : 20_000_000;
+        long bufferBits = preview ? 4_000_000 : 40_000_000;
+        long audioBits = webm ? 96_000 : 192_000;
+        var seconds = (double)durationTicks / TimeSpan.TicksPerSecond;
+        return (long)((videoBits + audioBits) / 8 * seconds) + bufferBits / 8 + 512 * 1024;
+    }
+
     internal static async Task RunAsync(ProcessStartInfo info, CancellationToken cancellationToken)
     {
         using var process = new Process { StartInfo = info };

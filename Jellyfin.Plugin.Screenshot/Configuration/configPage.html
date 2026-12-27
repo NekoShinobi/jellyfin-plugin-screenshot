@@ -8,23 +8,267 @@
     <div id="ScreenshotCaptureConfigPage"
          data-role="page"
          class="page type-interior pluginConfigurationPage"
-         data-require="emby-button">
+         data-require="emby-input,emby-button">
+        <style>
+            #ScreenshotCaptureConfigPage .scIntro { max-width: 54em; }
+            #ScreenshotCaptureConfigPage .scRow { display: flex; flex-wrap: wrap; gap: 0 2em; }
+            #ScreenshotCaptureConfigPage .scRow > .inputContainer { flex: 1 1 14em; min-width: 14em; }
+            #ScreenshotCaptureConfigPage .scLoad {
+                display: flex; align-items: flex-start; gap: .8em;
+                padding: 1em 1.2em; margin: 0 0 2em; border-radius: .3em;
+                background: rgba(128, 128, 128, .12); border-left: .25em solid #00a4dc;
+            }
+            #ScreenshotCaptureConfigPage .scLoad .material-icons { color: #00a4dc; }
+            #ScreenshotCaptureConfigPage .scLoad p { margin: 0; }
+            #ScreenshotCaptureConfigPage .scLoad p + p { margin-top: .35em; opacity: .75; font-size: 90%; }
+            #ScreenshotCaptureConfigPage .scButtons { display: flex; gap: 1em; flex-wrap: wrap; }
+            #ScreenshotCaptureConfigPage .scButtons .emby-button { flex: 1 1 12em; margin: 0; }
+            #ScreenshotCaptureConfigPage .scPill {
+                position: fixed; bottom: 1.5em; left: 50%; z-index: 1000;
+                display: flex; align-items: center; gap: .75em;
+                max-width: calc(100vw - 2em); box-sizing: border-box;
+                padding: .45em .5em .45em 1.2em; border-radius: 2em;
+                background: #2b2b2b; color: #fff; border: 1px solid rgba(255, 255, 255, .12);
+                box-shadow: 0 .4em 1.6em rgba(0, 0, 0, .55);
+                transform: translate(-50%, 1em); opacity: 0; visibility: hidden;
+                transition: transform .18s ease, opacity .18s ease, visibility 0s linear .18s;
+            }
+            #ScreenshotCaptureConfigPage .scPill.scPillVisible {
+                transform: translate(-50%, 0); opacity: 1; visibility: visible;
+                transition: transform .18s ease, opacity .18s ease;
+            }
+            #ScreenshotCaptureConfigPage .scPill .material-icons { color: #00a4dc; font-size: 1.3em; }
+            #ScreenshotCaptureConfigPage .scPillText { white-space: nowrap; margin-right: .5em; }
+            #ScreenshotCaptureConfigPage .scPillShort { display: none; }
+            #ScreenshotCaptureConfigPage .scPill .emby-button {
+                margin: 0; padding: .45em 1.1em; border-radius: 1.5em; font-size: 90%; min-width: 0;
+            }
+            #ScreenshotCaptureConfigPage .scPillDiscard { background: transparent; color: inherit; }
+            #ScreenshotCaptureConfigPage .scPillDiscard:hover { background: rgba(255, 255, 255, .1); }
+            @media (max-width: 30em) {
+                #ScreenshotCaptureConfigPage .scPill { width: calc(100vw - 2em); }
+                #ScreenshotCaptureConfigPage .scPillText { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+                #ScreenshotCaptureConfigPage .scPillLong { display: none; }
+                #ScreenshotCaptureConfigPage .scPillShort { display: inline; }
+            }
+        </style>
         <div data-role="content">
             <div class="content-primary">
-                <h2>Screenshot Capture</h2>
-                <p>
-                    Adds a <span class="material-icons" style="vertical-align:middle;font-size:1em">photo_camera</span>
-                    button to the video player OSD. Clicking it lets you capture with the currently selected
-                    subtitles or without subtitles. The Jellyfin server extracts the exact frame via FFmpeg
-                    and returns it as a JPEG download.
-                </p>
-                <p>The scissors button opens the Focus clip editor. Select up to 60 seconds before and
-                    after the current moment, preview the selection, and download an MP4 with the
-                    selected audio and optional subtitles. The preview fits the video in a 16:9 box;
-                    downloaded clips preserve the source aspect ratio.</p>
-                <p>Clipping requires permission to play and download the video. No configuration required.</p>
+                <form class="screenshotCaptureConfigForm">
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Screenshot Capture</h2>
+                        <p class="scIntro">
+                            Adds a <span class="material-icons" style="vertical-align:middle;font-size:1em">photo_camera</span>
+                            screenshot button and a <span class="material-icons" style="vertical-align:middle;font-size:1em">content_cut</span>
+                            clip editor to the video player. Every capture runs FFmpeg on this server, so the limits
+                            below decide how much of the server it may use. Clipping requires permission to play and
+                            download the video.
+                        </p>
+                    </div>
+
+                    <div class="scLoad" aria-live="polite">
+                        <span class="material-icons" aria-hidden="true">speed</span>
+                        <div>
+                            <p id="scLoadSummary">&nbsp;</p>
+                            <p>Each FFmpeg run uses up to 2 CPU threads. Raise the limits if the server has cores to spare.</p>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Screenshots</h2>
+                        <div class="scRow">
+                            <div class="inputContainer">
+                                <input is="emby-input" type="number" id="MaxConcurrentScreenshots" required min="1" max="16" step="1" label="Simultaneous screenshots" />
+                                <div class="fieldDescription">How many screenshots the whole server renders at once.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <input is="emby-input" type="number" id="MaxConcurrentScreenshotsPerUser" required min="1" max="16" step="1" label="Simultaneous screenshots per user" />
+                                <div class="fieldDescription">Stops one user from taking every slot.</div>
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="number" id="ScreenshotQueueSeconds" required min="0" max="40" step="1" label="Wait for a free slot (seconds)" />
+                            <div class="fieldDescription">Extra requests wait this long, then the user sees “Server busy, try again”. 0 refuses immediately.</div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Clips</h2>
+                        <div class="scRow">
+                            <div class="inputContainer">
+                                <input is="emby-input" type="number" id="MaxConcurrentClipRenders" required min="1" max="16" step="1" label="Simultaneous clip renders" />
+                                <div class="fieldDescription">Previews and downloads rendering at once across the server. Each user renders one at a time.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <input is="emby-input" type="number" id="MaxStoredClipsPerUser" required min="1" max="20" step="1" label="Clips kept per user" />
+                                <div class="fieldDescription">When a user is at the limit, their oldest download is replaced.</div>
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="number" id="ClipStorageBudgetGb" required min="0.5" max="100" step="0.5" label="Disk space for clips (GB)" />
+                            <div class="fieldDescription">Shared by every user’s clips in the Jellyfin cache folder. When it is full, the oldest clip of whoever keeps the most is removed first. A 2-minute clip at the highest quality takes about 300 MB.</div>
+                        </div>
+                        <div class="scRow">
+                            <div class="inputContainer">
+                                <input is="emby-input" type="number" id="PreviewLifetimeMinutes" required min="1" max="120" step="1" label="Keep previews for (minutes)" />
+                                <div class="fieldDescription">Previews are only needed while the clip editor is open.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <input is="emby-input" type="number" id="ClipLifetimeMinutes" required min="1" max="1440" step="1" label="Keep downloadable clips for (minutes)" />
+                                <div class="fieldDescription">Time the user has to download a finished clip.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="scButtons">
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                        <button is="emby-button" type="button" class="raised block emby-button scReset">
+                            <span>Restore defaults</span>
+                        </button>
+                    </div>
+                </form>
+                <div class="scPill" role="region" aria-label="Unsaved changes">
+                    <span class="material-icons" aria-hidden="true">edit_note</span>
+                    <span class="scPillText"><span class="scPillLong">You have unsaved changes</span><span class="scPillShort">Unsaved changes</span></span>
+                    <button is="emby-button" type="button" class="emby-button scPillDiscard">
+                        <span>Discard</span>
+                    </button>
+                    <button is="emby-button" type="button" class="raised button-submit emby-button scPillSave">
+                        <span>Save</span>
+                    </button>
+                </div>
             </div>
         </div>
+        <script type="text/javascript">
+            (function () {
+                var pluginId = 'a3c9f1d2-4b7e-4f8a-9d0c-1e2b3a4c5d6e';
+                var page = document.querySelector('#ScreenshotCaptureConfigPage');
+                var form = page.querySelector('.screenshotCaptureConfigForm');
+                var defaults = {
+                    MaxConcurrentScreenshots: 2,
+                    MaxConcurrentScreenshotsPerUser: 1,
+                    ScreenshotQueueSeconds: 10,
+                    MaxConcurrentClipRenders: 2,
+                    MaxStoredClipsPerUser: 3,
+                    ClipStorageBudgetMegabytes: 2048,
+                    PreviewLifetimeMinutes: 10,
+                    ClipLifetimeMinutes: 30
+                };
+                var intFields = ['MaxConcurrentScreenshots', 'MaxConcurrentScreenshotsPerUser', 'ScreenshotQueueSeconds',
+                    'MaxConcurrentClipRenders', 'MaxStoredClipsPerUser', 'PreviewLifetimeMinutes', 'ClipLifetimeMinutes'];
+
+                function field(id) { return page.querySelector('#' + id); }
+                function num(id) { return Number(field(id).value) || 0; }
+
+                function fill(config) {
+                    intFields.forEach(function (id) {
+                        field(id).value = config[id] == null ? defaults[id] : config[id];
+                    });
+                    var mb = config.ClipStorageBudgetMegabytes == null ? defaults.ClipStorageBudgetMegabytes : config.ClipStorageBudgetMegabytes;
+                    field('ClipStorageBudgetGb').value = Math.round(mb / 512) / 2;
+                    update();
+                }
+
+                function update() {
+                    var shots = num('MaxConcurrentScreenshots');
+                    var clips = num('MaxConcurrentClipRenders');
+                    var perUser = field('MaxConcurrentScreenshotsPerUser');
+                    perUser.setCustomValidity(num('MaxConcurrentScreenshotsPerUser') > shots
+                        ? 'Cannot be higher than the server-wide limit.' : '');
+                    page.querySelector('#scLoadSummary').textContent =
+                        'At most ' + (shots + clips) + ' FFmpeg processes run at once (' + shots + ' screenshot'
+                        + (shots === 1 ? '' : 's') + ' + ' + clips + ' clip render' + (clips === 1 ? '' : 's')
+                        + '), using up to about ' + (2 * (shots + clips)) + ' CPU threads. Stored clips use at most '
+                        + (Number(field('ClipStorageBudgetGb').value) || 0) + ' GB of disk.';
+                }
+
+                // Unsaved-changes pill: shown while the form differs from the saved
+                // settings and the Save button is scrolled out of view.
+                var pill = page.querySelector('.scPill');
+                var buttons = page.querySelector('.scButtons');
+                var saved = null;
+                var baseline = '';
+                var buttonsVisible = true;
+
+                function snapshot() {
+                    return Array.prototype.map.call(form.querySelectorAll('input'), function (i) { return i.value; }).join('|');
+                }
+
+                function updatePill() {
+                    var show = baseline !== '' && snapshot() !== baseline && !buttonsVisible;
+                    if (show) {
+                        var rect = form.getBoundingClientRect();
+                        pill.style.left = (rect.left + rect.width / 2) + 'px';
+                    }
+                    pill.classList.toggle('scPillVisible', show);
+                    pill.setAttribute('aria-hidden', show ? 'false' : 'true');
+                }
+
+                function markSaved(config) {
+                    saved = config;
+                    baseline = snapshot();
+                    updatePill();
+                }
+
+                if ('IntersectionObserver' in window) {
+                    new IntersectionObserver(function (entries) {
+                        buttonsVisible = entries[entries.length - 1].isIntersecting;
+                        updatePill();
+                    }).observe(buttons);
+                }
+                window.addEventListener('resize', updatePill);
+
+                form.addEventListener('input', function () {
+                    update();
+                    updatePill();
+                });
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        fill(config);
+                        markSaved(config);
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+                page.querySelector('.scReset').addEventListener('click', function () {
+                    fill(defaults);
+                    updatePill();
+                });
+
+                page.querySelector('.scPillDiscard').addEventListener('click', function () {
+                    if (saved) fill(saved);
+                    updatePill();
+                });
+
+                page.querySelector('.scPillSave').addEventListener('click', function () {
+                    // Runs the same validation as the Save button; an invalid field
+                    // scrolls into view with its message.
+                    if (form.requestSubmit) form.requestSubmit();
+                    else form.querySelector('.button-submit').click();
+                });
+
+                form.addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        intFields.forEach(function (id) { config[id] = num(id); });
+                        config.ClipStorageBudgetMegabytes = Math.round((Number(field('ClipStorageBudgetGb').value) || 0) * 1024);
+                        return ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                            markSaved(config);
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                        });
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert('The settings could not be saved. Try again.');
+                    });
+                    return false;
+                });
+            })();
+        </script>
     </div>
 </body>
 </html>

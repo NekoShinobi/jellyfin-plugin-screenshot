@@ -16,5 +16,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddTransient<StartupService>();
         serviceCollection.AddSingleton<SubtitleFonts>();
         serviceCollection.AddSingleton<ClipService>();
+        serviceCollection.AddSingleton<ScreenshotLimiter>();
     }
 }
