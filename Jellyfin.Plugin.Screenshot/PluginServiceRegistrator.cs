@@ -14,6 +14,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddTransient<StartupService>();
+        serviceCollection.AddSingleton<SubtitleFonts>();
         serviceCollection.AddSingleton<ClipService>();
     }
 }

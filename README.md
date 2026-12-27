@@ -1,6 +1,6 @@
 # Jellyfin Screenshot Capture Plugin
 
-Adds a camera button to the Jellyfin video player OSD. On click, choose whether to include the currently selected subtitle track. The server extracts the exact frame via FFmpeg and downloads it as a JPEG.
+Adds a camera button to the Jellyfin video player OSD. On click, choose whether to include the currently selected subtitle track. The server extracts the exact frame via FFmpeg and downloads it as a JPEG. HDR (PQ/HLG) video is tone-mapped to SDR, and styled subtitles use the fonts attached to the video file.
 
 ## Video clipping
 
@@ -106,8 +106,9 @@ dotnet test tests/Jellyfin.Plugin.Screenshot.Tests -c Release -p:JellyfinVersion
 ```
 
 Set `SCREENSHOT_FFMPEG` and `SCREENSHOT_FFPROBE` to executable paths to include the
-real-media tests for duration, aspect ratio, audio, subtitle timing, cancellation,
-permissions, ownership, and file cleanup. Without these variables that test is skipped.
+real-media tests for duration, aspect ratio, audio, subtitle timing, HDR tone mapping,
+embedded subtitle fonts, cancellation, permissions, ownership, and file cleanup.
+Without these variables those tests are skipped.
 
 `tests/browser-check.py` uses Playwright and an isolated HTTP fixture with the actual
 injected plugin scripts. Set `CLIP_FIXTURE_VIDEO` to a 120-second H.264/AAC MP4 and
