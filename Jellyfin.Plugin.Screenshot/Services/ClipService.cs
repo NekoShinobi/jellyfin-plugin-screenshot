@@ -97,7 +97,7 @@ public sealed class ClipService : IDisposable
                 else
                 {
                     bitmapSubtitle = await _subtitles.GetSubtitleFilePath(subtitle, source, timeout.Token).ConfigureAwait(false);
-                    bitmapSubtitleStart = await ClipEncoder.ProbeStartAsync(_encoder.ProbePath, bitmapSubtitle, timeout.Token).ConfigureAwait(false);
+                    bitmapSubtitleStart = await ClipEncoder.ProbeStartAsync(_encoder.ProbePath, bitmapSubtitle, _logger, timeout.Token).ConfigureAwait(false);
                 }
             }
             var hdr = ClipEncoder.IsHdr(video);

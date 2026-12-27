@@ -60,6 +60,13 @@ public sealed class StartTimeTests : IDisposable
         Assert.Equal(["-i", "sub.sup"], ClipEncoder.SubtitleInput("sub.sup", null));
     }
 
+    [Fact]
+    public async Task AFailedProbeLeavesTheSubtitleTimesAlone()
+    {
+        Assert.Null(await ClipEncoder.ProbeStartAsync(null, "sub.sup", NullLogger.Instance, CancellationToken.None));
+        Assert.Null(await ClipEncoder.ProbeStartAsync(Path.Combine(_root, "missing-ffprobe"), "sub.sup", NullLogger.Instance, CancellationToken.None));
+    }
+
     [FfmpegFact]
     public async Task ClipsKeepTheirLengthAndSubtitlesWhenTimestampsStartLate()
     {
@@ -71,7 +78,7 @@ public sealed class StartTimeTests : IDisposable
             {
                 var label = $"{Path.GetFileName(source)}, {(bitmap ? "bitmap" : "text")} subtitles";
                 var output = Path.Combine(_root, Guid.NewGuid() + ".mp4");
-                var start = bitmap ? await ClipEncoder.ProbeStartAsync(ffprobe, sup, CancellationToken.None) : null;
+                var start = bitmap ? await ClipEncoder.ProbeStartAsync(ffprobe, sup, NullLogger.Instance, CancellationToken.None) : null;
                 await ClipEncoder.RunAsync(ClipEncoder.Build(ffmpeg, source, output, new ClipRange(4 * Second, 8 * Second), 0, 1, false,
                     bitmap ? null : ass, bitmap ? sup : null, false, bitmapSubtitleStart: start), CancellationToken.None);
 

@@ -211,7 +211,7 @@ public class ScreenshotController : ControllerBase
                 }
                 else
                 {
-                    subtitleStart = await ClipEncoder.ProbeStartAsync(_mediaEncoder.ProbePath, subtitlePath, ffmpegCts.Token)
+                    subtitleStart = await ClipEncoder.ProbeStartAsync(_mediaEncoder.ProbePath, subtitlePath, _logger, cancellationToken)
                         .ConfigureAwait(false);
                 }
 
