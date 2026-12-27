@@ -9,6 +9,22 @@
     "imageUrl": "https://raw.githubusercontent.com/NekoShinobi/jellyfin-plugin-screenshot/main/logo.png",
     "versions": [
       {
+        "changelog": "Merge pull request #5 from NekoShinobi/agent/dotnet-claude-agent/6a8f67555bbe\n\nStart the screenshot FFmpeg timeout when FFmpeg starts",
+        "targetAbi": "12.0.0.0",
+        "version": "3.2.11.30",
+        "sourceUrl": "https://github.com/NekoShinobi/jellyfin-plugin-screenshot/releases/download/2.2.11.30/Jellyfin.Plugin.Screenshot_3.2.11.30.zip",
+        "checksum": "B5752823E9AD00791B98202B1BDD9A45",
+        "timestamp": "2026-12-27T03:47:56Z"
+      },
+      {
+        "changelog": "Merge pull request #5 from NekoShinobi/agent/dotnet-claude-agent/6a8f67555bbe\n\nStart the screenshot FFmpeg timeout when FFmpeg starts",
+        "targetAbi": "10.11.0.0",
+        "version": "2.2.11.30",
+        "sourceUrl": "https://github.com/NekoShinobi/jellyfin-plugin-screenshot/releases/download/2.2.11.30/Jellyfin.Plugin.Screenshot_2.2.11.30.zip",
+        "checksum": "86F99AB47565CC045D48C629DD8D2F89",
+        "timestamp": "2026-12-27T03:47:56Z"
+      },
+      {
         "changelog": "Merge pull request #4 from NekoShinobi/agent/dotnet-claude-agent/0a9b36c1edf3\n\nTone-map HDR screenshots and use embedded subtitle fonts",
         "targetAbi": "12.0.0.0",
         "version": "3.2.11.27",
