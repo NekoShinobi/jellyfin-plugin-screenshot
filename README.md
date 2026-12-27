@@ -50,6 +50,23 @@ https://raw.githubusercontent.com/NekoShinobi/jellyfin-plugin-screenshot/main/ma
 2. Choose the archive for your server: plugin **2.x** for Jellyfin **10.11.x**, or plugin **3.x** for Jellyfin **12.x**. Extract it into its own folder under your Jellyfin `plugins/` directory, replacing any older Screenshot Capture installation.
 3. Restart Jellyfin
 
+## Configuration
+
+Every screenshot and clip runs FFmpeg on the server. **Dashboard > Plugins > Screenshot Capture** sets how much of the server that may use. Changes apply to new requests as soon as they are saved.
+
+| Setting | Default | What it limits |
+| --- | --- | --- |
+| Simultaneous screenshots | 2 | Screenshot FFmpeg runs at once across the server |
+| Simultaneous screenshots per user | 1 | The same, per user (at most the server-wide value) |
+| Wait for a free slot | 10 s | How long an extra screenshot waits before the user gets “busy, try again” (HTTP 429). 0 refuses at once. |
+| Simultaneous clip renders | 2 | Previews and clips rendering at once across the server. Each user renders one at a time. |
+| Clips kept per user | 3 | Finished previews and clips per user. A new clip replaces that user’s oldest download. |
+| Disk space for clips | 2 GB | All stored clips together. When a render needs room, the oldest clip of whoever keeps the most is removed first. |
+| Keep previews for | 10 min | How long a preview stays available |
+| Keep downloadable clips for | 30 min | How long a finished clip stays available to download |
+
+Each FFmpeg run is limited to 2 threads, so the defaults use at most about 8 CPU threads. Subtitle extraction for a screenshot is Jellyfin’s own work and does not take a screenshot slot.
+
 ## Compatibility and building
 
 Both server versions use the same capture code and embedded player script. Separate
@@ -146,4 +163,4 @@ Screenshots and clips require an authenticated Jellyfin user with playback and c
 
 An explicitly selected media source must belong to the item. Alternate versions are independently resolved and checked for access to their library; their paths must match the registered version. Permissions are checked again after rendering. Saved clip requests check ownership and current access to both the requested item and selected version on every GET. Capture responses are not cacheable, and rendering exceptions are logged on the server rather than exposing FFmpeg output to the caller.
 
-Security update: releases before 2.2.8.0 / 3.2.8.0 authenticated screenshot requests without enforcing item-level permissions. Update the server plugin to close that bypass. This focused authorization review is not a full penetration test; screenshot requests still lack a shared concurrency/rate limit, so authorized users can cause excessive rendering load.
+Security update: releases before 2.2.8.0 / 3.2.8.0 authenticated screenshot requests without enforcing item-level permissions. Update the server plugin to close that bypass. This focused authorization review is not a full penetration test. Rendering load is bounded by the limits under [Configuration](#configuration).

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Jellyfin.Plugin.Screenshot.Configuration;
 using Jellyfin.Plugin.Screenshot.Model;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
@@ -9,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Screenshot.Services;
 
-internal sealed record StoredClip(Guid Id, Guid UserId, Guid ItemId, string Path, string Filename, ClipRange Range, bool Preview, DateTime Expires, Guid SourceItemId, string MediaSourceId)
+internal sealed record StoredClip(Guid Id, Guid UserId, Guid ItemId, string Path, string Filename, ClipRange Range, bool Preview, DateTime Expires, Guid SourceItemId, string MediaSourceId, DateTime Created = default, long Bytes = 0)
 {
     public string FilmstripPath => Path + ".jpg";
     public string ContentType => System.IO.Path.GetExtension(Path) == ".webm" ? "video/webm" : "video/mp4";
@@ -21,7 +22,8 @@ public sealed class ClipService : IDisposable
 {
     private readonly object _gate = new();
     private readonly Dictionary<Guid, StoredClip> _clips = new();
-    private readonly HashSet<Guid> _active = new();
+    // Users with a render in progress, and the disk space reserved for its output.
+    private readonly Dictionary<Guid, long> _active = new();
     private readonly CancellationTokenSource _shutdown = new();
     private readonly IMediaEncoder _encoder;
     private readonly ISubtitleEncoder _subtitles;
@@ -29,6 +31,13 @@ public sealed class ClipService : IDisposable
     private readonly ILogger<ClipService> _logger;
     private readonly string _directory;
     private readonly Timer _timer;
+
+    internal Func<CaptureLimits> Limits { get; init; } = () => CaptureLimits.Current;
+
+    internal int ActiveRenders
+    {
+        get { lock (_gate) return _active.Count; }
+    }
 
     /// <summary>Initializes clip rendering and expiry cleanup.</summary>
     public ClipService(IApplicationPaths paths, IMediaEncoder encoder, ISubtitleEncoder subtitles, SubtitleFonts fonts, ILogger<ClipService> logger)
@@ -47,18 +56,29 @@ public sealed class ClipService : IDisposable
         if (request.PreviewFormat is not ("mp4" or "webm")) throw new ArgumentException("Unsupported preview format.");
         var webm = request.Preview && request.PreviewFormat == "webm";
         var extension = webm ? "webm" : "mp4";
+        var limits = Limits();
         lock (_gate)
         {
-            while (_clips.Values.Count(c => c.UserId == userId) >= 3)
+            while (_clips.Values.Count(c => c.UserId == userId) >= limits.ClipsPerUser)
             {
-                var oldest = _clips.Values.Where(c => c.UserId == userId && !c.Preview).OrderBy(c => c.Expires).FirstOrDefault();
+                var oldest = _clips.Values.Where(c => c.UserId == userId && !c.Preview).OrderBy(c => c.Created).FirstOrDefault();
                 if (oldest is null) break;
                 Remove(oldest.Id, userId);
             }
-            // Include active requests in the quota to bound simultaneous completions.
-            if (_active.Count >= 2 || _active.Contains(userId) || _clips.Count + _active.Count >= 8
-                || _clips.Values.Count(c => c.UserId == userId) >= 3) throw new ClipBusyException();
-            _active.Add(userId);
+            if (_active.Count >= limits.ClipRenders || _active.ContainsKey(userId)
+                || _clips.Values.Count(c => c.UserId == userId) >= limits.ClipsPerUser) throw new ClipBusyException();
+            // Reserve the largest output this render can produce, so renders finishing
+            // together cannot overrun the disk budget.
+            var reserve = ClipEncoder.MaxBytes(request.Preview, webm, range.DurationTicks);
+            // Don't remove anyone's clips if running renders alone leave no room.
+            if (_active.Values.Sum() + reserve > limits.ClipStorageBytes) throw new ClipBusyException();
+            while (_clips.Values.Sum(c => c.Bytes) + _active.Values.Sum() + reserve > limits.ClipStorageBytes)
+            {
+                var victim = EvictionCandidate() ?? throw new ClipBusyException();
+                _logger.LogInformation("Removing clip {ClipId} early to stay within the clip disk budget", victim.Id);
+                Remove(victim.Id, victim.UserId);
+            }
+            _active.Add(userId, reserve);
         }
         var id = Guid.NewGuid();
         var output = System.IO.Path.Combine(_directory, $"{id:N}.{extension}");
@@ -117,7 +137,11 @@ public sealed class ClipService : IDisposable
             if (safeName.Length > 100) safeName = safeName[..100];
             if (safeName.Length == 0) safeName = "Clip";
             var filename = $"{safeName}-{TimeSpan.FromTicks(range.StartTicks).ToString(@"hh\-mm\-ss")}-{TimeSpan.FromTicks(range.EndTicks).ToString(@"hh\-mm\-ss")}.{extension}";
-            var clip = new StoredClip(id, userId, item.Id, output, filename, range, request.Preview, DateTime.UtcNow.AddMinutes(30), sourceItemId == Guid.Empty ? item.Id : sourceItemId, source.Id);
+            var now = DateTime.UtcNow;
+            var bytes = new FileInfo(output).Length + (request.Preview ? new FileInfo(output + ".jpg").Length : 0);
+            var clip = new StoredClip(id, userId, item.Id, output, filename, range, request.Preview,
+                now + (request.Preview ? limits.PreviewLifetime : limits.ClipLifetime),
+                sourceItemId == Guid.Empty ? item.Id : sourceItemId, source.Id, now, bytes);
             lock (_gate)
             {
                 timeout.Token.ThrowIfCancellationRequested();
@@ -141,7 +165,7 @@ public sealed class ClipService : IDisposable
     {
         lock (_gate)
         {
-            if (_active.Count >= 2 || !_active.Add(userId)) throw new ClipBusyException();
+            if (_active.Count >= Limits().ClipRenders || !_active.TryAdd(userId, 0)) throw new ClipBusyException();
         }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, _shutdown.Token);
         timeout.CancelAfter(TimeSpan.FromMinutes(10));
@@ -153,6 +177,16 @@ public sealed class ClipService : IDisposable
         }
         finally { lock (_gate) _active.Remove(userId); }
     }
+
+    // The oldest clip of whoever keeps the most, so one user's clips go before anyone else's.
+    private StoredClip? EvictionCandidate()
+        => _clips.Values
+            .GroupBy(c => c.UserId)
+            .OrderByDescending(g => g.Count())
+            .ThenBy(g => g.Min(c => c.Created))
+            .FirstOrDefault()?
+            .OrderBy(c => c.Created)
+            .First();
 
     internal StoredClip? Find(Guid id, Guid userId)
     {

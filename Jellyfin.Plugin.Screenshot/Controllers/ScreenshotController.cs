@@ -39,6 +39,7 @@ public class ScreenshotController : ControllerBase
     private readonly IMediaEncoder _mediaEncoder;
     private readonly ISubtitleEncoder _subtitleEncoder;
     private readonly SubtitleFonts _subtitleFonts;
+    private readonly ScreenshotLimiter _limiter;
     private readonly ILogger<ScreenshotController> _logger;
 
     /// <summary>
@@ -51,6 +52,7 @@ public class ScreenshotController : ControllerBase
         IMediaEncoder mediaEncoder,
         ISubtitleEncoder subtitleEncoder,
         SubtitleFonts subtitleFonts,
+        ScreenshotLimiter limiter,
         ILogger<ScreenshotController> logger)
     {
         _libraryManager = libraryManager;
@@ -59,6 +61,7 @@ public class ScreenshotController : ControllerBase
         _mediaEncoder = mediaEncoder;
         _subtitleEncoder = subtitleEncoder;
         _subtitleFonts = subtitleFonts;
+        _limiter = limiter;
         _logger = logger;
     }
 
@@ -220,6 +223,15 @@ public class ScreenshotController : ControllerBase
                     subtitleTimer.ElapsedMilliseconds, isTextSubtitle, subtitlePath, fontsDir is not null);
             }
 
+            // Only the FFmpeg run takes a slot: subtitle preparation is Jellyfin's own work.
+            using var slot = await _limiter.TryAcquireAsync(userId, cancellationToken).ConfigureAwait(false);
+            if (slot is null)
+            {
+                _logger.LogWarning("Screenshot for item {Name} refused: every screenshot slot stayed busy", item.Name);
+                Response.Headers.RetryAfter = "5";
+                return StatusCode(429, "The server is busy taking other screenshots. Try again in a moment.");
+            }
+
             // Start the limit only now, so slow subtitle preparation doesn't use up FFmpeg's time.
             ffmpegCts.CancelAfter(FfmpegTimeout);
             var ffmpegTimer = Stopwatch.StartNew();
@@ -334,6 +346,10 @@ public class ScreenshotController : ControllerBase
         startInfo.ArgumentList.Add("-hide_banner");
         startInfo.ArgumentList.Add("-nostdin");
         AddArgument(startInfo, "-loglevel", "warning");
+        // Bound CPU use per run; the screenshot limiter bounds how many runs happen at once.
+        AddArgument(startInfo, "-threads", "2");
+        AddArgument(startInfo, "-filter_threads", "2");
+        AddArgument(startInfo, "-filter_complex_threads", "2");
 
         // Keep the source timestamps across the input seek. Without -copyts FFmpeg rebases
         // the seek point to zero, and then libass renders whatever is at the start of the

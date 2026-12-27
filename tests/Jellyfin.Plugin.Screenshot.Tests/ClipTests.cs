@@ -317,7 +317,7 @@ public sealed class ClipTests
                 clips.Remove(selectedId, owner.Id);
             }
             // Screenshots apply the same access policy before and after rendering.
-            var screenshotController = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, Mock.Of<ISubtitleEncoder>(), new SubtitleFonts(Mock.Of<IAttachmentExtractor>(), Mock.Of<MediaBrowser.Controller.IO.IPathManager>(), Mock.Of<IMediaEncoder>(), NullLogger<SubtitleFonts>.Instance), NullLogger<ScreenshotController>.Instance)
+            var screenshotController = new ScreenshotController(library.Object, users.Object, sources.Object, encoder.Object, Mock.Of<ISubtitleEncoder>(), new SubtitleFonts(Mock.Of<IAttachmentExtractor>(), Mock.Of<MediaBrowser.Controller.IO.IPathManager>(), Mock.Of<IMediaEncoder>(), NullLogger<SubtitleFonts>.Instance), new ScreenshotLimiter(), NullLogger<ScreenshotController>.Instance)
             { ControllerContext = controller.ControllerContext };
             var screenshot = Assert.IsType<FileContentResult>(await screenshotController.CaptureScreenshot(item.Object.Id, 2 * Second, source.Id, null, CancellationToken.None));
             Assert.Equal("image/jpeg", screenshot.ContentType);
